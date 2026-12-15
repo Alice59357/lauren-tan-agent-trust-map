@@ -1,0 +1,2408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lauren Tan：AI Agent 信任与规模化图谱</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #EDF1F5;
+    --paper-grid: rgba(22, 34, 49, 0.055);
+    --surface: #FFFFFF;
+    --surface-soft: #F8FAFC;
+    --ink: #162231;
+    --ink-secondary: #3E5066;
+    --ink-muted: #64748B;
+    --rule: #CBD5E1;
+    --rule-strong: #94A3B8;
+    --signal: #0F62FE;
+    --signal-tint: #EEF4FF;
+
+    /* Six print-calibrated cartographic pillar inks */
+    --c-root: #162231;
+    --c-p1: #0F62FE;
+    --c-p2: #0E7C66;
+    --c-p3: #B45309;
+    --c-p4: #5B3FD9;
+    --c-p5: #BE123C;
+    --c-p6: #C2410C;
+
+    --font-serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+    --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Drafting paper coordinate grid */
+  .drafting-bg {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-color: var(--paper);
+    background-image:
+      radial-gradient(var(--paper-grid) 1.25px, transparent 1.25px);
+    background-size: 24px 24px;
+    z-index: 0;
+  }
+
+  /* Focus ring for keyboard accessibility */
+  :focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+
+  /* Top Header Bar */
+  .topbar {
+    position: fixed;
+    top: 16px;
+    left: 20px;
+    right: 20px;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 20px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    box-shadow: 0 2px 0 rgba(22, 34, 49, 0.05), 0 8px 24px rgba(22, 34, 49, 0.05);
+    z-index: 40;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .brand-title {
+    font-family: var(--font-serif);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .brand-meta {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    color: var(--ink-secondary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+    transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+  }
+
+  .btn:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+    background: var(--surface-soft);
+  }
+
+  .btn-primary {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+    font-weight: 600;
+  }
+
+  .btn-primary:hover {
+    background: #23344A;
+    border-color: #23344A;
+    color: #FFFFFF;
+  }
+
+  .btn-primary.tour-running {
+    background: var(--signal);
+    border-color: var(--signal);
+  }
+
+  .btn-primary.tour-running:hover {
+    background: #0B4FD1;
+    border-color: #0B4FD1;
+  }
+
+  /* Interactive Tree Canvas */
+  #viewport {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    cursor: grab;
+    z-index: 1;
+  }
+
+  #viewport.dragging {
+    cursor: grabbing;
+  }
+
+  #world {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  #edges-svg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  #nodes-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+  }
+
+  /* Architectural Node Plates — distinct hierarchy by depth */
+  .node-card {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    cursor: pointer;
+    transition: opacity 0.24s ease, border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    will-change: left, top;
+  }
+
+  /* Depth 0: Root Origin Plate */
+  .node-card.depth-0 {
+    width: 292px;
+    padding: 20px 22px;
+    border-radius: 4px;
+    background: var(--ink);
+    border: 1.5px solid var(--ink);
+    color: #FFFFFF;
+    box-shadow: 0 4px 0 rgba(22, 34, 49, 0.18), 0 14px 32px rgba(22, 34, 49, 0.16);
+  }
+
+  .node-card.depth-0::after {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 2px;
+    pointer-events: none;
+  }
+
+  .node-card.depth-0 .node-title {
+    font-family: var(--font-serif);
+    font-size: 16.5px;
+    line-height: 1.4;
+    color: #FFFFFF;
+  }
+
+  .node-card.depth-0 .node-sub {
+    color: #CBD5E1;
+    margin-top: 8px;
+  }
+
+  .node-card.depth-0 .node-meta-row {
+    color: #94A3B8;
+  }
+
+  .node-card.depth-0 .node-pill {
+    background: rgba(255, 255, 255, 0.12);
+    color: #E2E8F0;
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+
+  /* Depth 1: Six Pillars */
+  .node-card.depth-1 {
+    width: 248px;
+    padding: 14px 16px 14px 18px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-left: 4px solid var(--accent);
+    box-shadow: 0 2px 0 rgba(22, 34, 49, 0.06), 0 4px 12px rgba(22, 34, 49, 0.04);
+  }
+
+  .node-card.depth-1 .node-title {
+    font-family: var(--font-serif);
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.38;
+  }
+
+  /* Depth 2: Core Concepts */
+  .node-card.depth-2 {
+    width: 238px;
+    padding: 12px 14px 12px 15px;
+    border-radius: 4px;
+    background: #FFFFFF;
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent);
+    box-shadow: 0 1px 0 rgba(22, 34, 49, 0.05);
+  }
+
+  .node-card.depth-2 .node-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.36;
+  }
+
+  /* Depth 3: Mechanisms / Specs */
+  .node-card.depth-3 {
+    width: 226px;
+    padding: 10px 12px 10px 13px;
+    border-radius: 3px;
+    background: var(--surface-soft);
+    border: 1px dashed var(--rule-strong);
+    border-left: 2.5px solid var(--accent);
+  }
+
+  .node-card.depth-3 .node-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .node-card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 3px 0 rgba(22, 34, 49, 0.08), 0 8px 20px rgba(22, 34, 49, 0.09);
+    z-index: 15 !important;
+  }
+
+  .node-card.depth-0:hover {
+    border-color: #3B82F6;
+    box-shadow: 0 4px 0 rgba(15, 98, 254, 0.25), 0 14px 32px rgba(22, 34, 49, 0.22);
+  }
+
+  .node-card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent), 0 10px 24px rgba(22, 34, 49, 0.12);
+    z-index: 20 !important;
+  }
+
+  .node-card.depth-0.selected {
+    box-shadow: 0 0 0 2.5px var(--signal), 0 14px 32px rgba(22, 34, 49, 0.24);
+  }
+
+  .node-card.dimmed {
+    opacity: 0.24;
+  }
+
+  .node-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .node-pill {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 1px 7px;
+    border-radius: 3px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, #FFFFFF);
+    border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+    white-space: nowrap;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .node-time {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-muted);
+    flex-shrink: 0;
+  }
+
+  .node-title {
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+
+  .node-sub {
+    font-size: 11.5px;
+    line-height: 1.48;
+    color: var(--ink-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* Branch Collapse/Expand Control */
+  .toggle-badge {
+    position: absolute;
+    right: -13px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    background: var(--surface);
+    color: var(--accent);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 6;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .toggle-badge:hover,
+  .toggle-badge.collapsed {
+    background: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .depth-0 .toggle-badge {
+    border-color: #FFFFFF;
+    background: var(--ink);
+    color: #FFFFFF;
+  }
+
+  /* SVG Structural Edges */
+  .edge-tree {
+    fill: none;
+    stroke-linecap: round;
+    transition: opacity 0.24s ease, stroke-width 0.18s ease;
+  }
+
+  .edge-cross {
+    fill: none;
+    stroke-dasharray: 5 5;
+    stroke-linecap: round;
+    transition: opacity 0.24s ease;
+  }
+
+  /* Left Pillar Index */
+  .pillar-index {
+    position: fixed;
+    left: 20px;
+    bottom: 20px;
+    width: 236px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 12px 14px;
+    box-shadow: 0 2px 0 rgba(22, 34, 49, 0.05), 0 8px 20px rgba(22, 34, 49, 0.05);
+    z-index: 30;
+  }
+
+  .pillar-index-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--paper);
+  }
+
+  .pillar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .pillar-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    color: var(--ink-secondary);
+    padding: 5px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .pillar-item:hover {
+    background: var(--paper);
+    color: var(--ink);
+  }
+
+  .pillar-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  .pillar-hint {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--paper);
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--ink-muted);
+  }
+
+  /* Bottom-Right Zoom Controls */
+  .canvas-tools {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 4px 6px;
+    box-shadow: 0 2px 0 rgba(22, 34, 49, 0.05);
+    z-index: 30;
+  }
+
+  .zoom-readout {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-secondary);
+    min-width: 46px;
+    text-align: center;
+  }
+
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .icon-btn:hover {
+    background: var(--paper);
+    color: var(--ink);
+  }
+
+  /* Right Detail Inspector Drawer */
+  .inspector {
+    position: fixed;
+    top: 90px;
+    right: 20px;
+    bottom: 68px;
+    width: 400px;
+    max-width: calc(100vw - 40px);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-top: 3px solid var(--accent, var(--ink));
+    border-radius: 8px;
+    box-shadow: 0 12px 36px rgba(22, 34, 49, 0.12);
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(440px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  }
+
+  .inspector.open {
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .inspector-head {
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--paper);
+    position: relative;
+  }
+
+  .inspector-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    padding-right: 32px;
+  }
+
+  .inspector-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 28px;
+    height: 28px;
+    border-radius: 5px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    color: var(--ink-muted);
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .inspector-close:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+
+  .inspector-title {
+    font-family: var(--font-serif);
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.38;
+    color: var(--ink);
+  }
+
+  .inspector-en {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    margin-top: 4px;
+  }
+
+  .inspector-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    user-select: text;
+  }
+
+  .inspector-body::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .inspector-body::-webkit-scrollbar-thumb {
+    background: var(--rule);
+    border-radius: 3px;
+  }
+
+  .sec-heading {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: 8px;
+  }
+
+  .insight-text {
+    font-size: 13.5px;
+    line-height: 1.72;
+    color: var(--ink);
+    max-width: 62ch;
+  }
+
+  .case-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .case-list li {
+    position: relative;
+    padding: 9px 12px 9px 22px;
+    background: var(--surface-soft);
+    border: 1px solid #E2E8F0;
+    border-radius: 5px;
+    font-size: 12.8px;
+    line-height: 1.6;
+    color: var(--ink-secondary);
+  }
+
+  .case-list li::before {
+    content: "";
+    position: absolute;
+    left: 10px;
+    top: 16px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent, var(--ink));
+  }
+
+  .quote-block {
+    padding: 12px 14px;
+    border-left: 3px solid var(--accent, var(--ink));
+    background: var(--surface-soft);
+    border-radius: 0 5px 5px 0;
+  }
+
+  .quote-en {
+    font-size: 12.5px;
+    font-style: italic;
+    line-height: 1.6;
+    color: var(--ink-secondary);
+    margin-bottom: 6px;
+  }
+
+  .quote-zh {
+    font-size: 12.8px;
+    line-height: 1.62;
+    color: var(--ink);
+  }
+
+  .rel-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .rel-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 5px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    color: var(--ink-secondary);
+    cursor: pointer;
+    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .rel-chip:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+    background: var(--surface-soft);
+  }
+
+  .rel-dir {
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+
+  /* Trust Ramp-Up Guided Tour Bar (Sequential 1–8) */
+  .tour-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%) translateY(180px);
+    width: 560px;
+    max-width: calc(100vw - 40px);
+    background: var(--surface);
+    border: 1.5px solid var(--ink);
+    border-radius: 8px;
+    padding: 16px 20px;
+    box-shadow: 0 4px 0 rgba(22, 34, 49, 0.12), 0 18px 40px rgba(22, 34, 49, 0.16);
+    z-index: 45;
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  }
+
+  @media (min-width: 1280px) {
+    .tour-bar {
+      left: calc(50% - 82px);
+    }
+  }
+
+  .tour-bar.active {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .tour-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .tour-steps-rail {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tour-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    border: 1px solid var(--rule);
+    background: var(--surface-soft);
+    color: var(--ink-muted);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .tour-dot:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+
+  .tour-dot.done {
+    background: var(--signal-tint);
+    border-color: #93C5FD;
+    color: var(--signal);
+  }
+
+  .tour-dot.current {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+
+  .tour-title {
+    font-family: var(--font-serif);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--ink);
+    margin-bottom: 6px;
+  }
+
+  .tour-desc {
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--ink-secondary);
+    margin-bottom: 14px;
+  }
+
+  .tour-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .tour-nav-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-compact {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .brand-meta { display: none; }
+    .pillar-index { display: none; }
+    .topbar {
+      left: 12px;
+      right: 12px;
+      padding: 0 12px;
+    }
+    .brand-title { font-size: 15.5px; }
+    .inspector {
+      top: 84px;
+      right: 12px;
+      bottom: 64px;
+      width: calc(100vw - 24px);
+    }
+    .tour-bar {
+      width: calc(100vw - 24px);
+      bottom: 14px;
+      padding: 14px 16px;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="drafting-bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1 class="brand-title">Lauren Tan：AI Agent 信任与规模化图谱</h1>
+      <span class="brand-meta">Cursor 工程师（前 Meta），GrokBot、P-Stack 与 Dune 架构方法论</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn" id="btn-toggle-depth" type="button">展开全部节点</button>
+      <button class="btn btn-primary" id="btn-tour" type="button">开始信任爬坡导览</button>
+    </div>
+  </header>
+
+  <main id="viewport" aria-label="树状层级图画布">
+    <div id="world">
+      <svg id="edges-svg" width="1" height="1" aria-hidden="true">
+        <defs>
+          <marker id="arrow-cross" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="context-stroke" />
+          </marker>
+        </defs>
+        <g id="layer-tree-edges"></g>
+        <g id="layer-cross-edges"></g>
+      </svg>
+      <div id="nodes-layer"></div>
+    </div>
+  </main>
+
+  <aside class="pillar-index" id="pillar-index" aria-label="六大支柱索引">
+    <div class="pillar-index-title">六大核心支柱</div>
+    <div class="pillar-list" id="pillar-list"></div>
+    <div class="pillar-hint">拖拽画布平移，滚轮缩放，点击卡片查看详情与跨分支关联。</div>
+  </aside>
+
+  <div class="canvas-tools" aria-label="画布缩放控制">
+    <button class="icon-btn" id="btn-zoom-out" type="button" title="缩小" aria-label="缩小">−</button>
+    <span class="zoom-readout" id="zoom-readout">100%</span>
+    <button class="icon-btn" id="btn-zoom-in" type="button" title="放大" aria-label="放大">+</button>
+    <button class="icon-btn" id="btn-fit" type="button" title="适应画布" aria-label="适应画布">⌖</button>
+  </div>
+
+  <aside class="inspector" id="inspector" aria-label="节点详情">
+    <div class="inspector-head">
+      <div class="inspector-meta" id="ins-meta"></div>
+      <button class="inspector-close" id="ins-close" type="button" title="关闭" aria-label="关闭详情面板">×</button>
+      <h2 class="inspector-title" id="ins-title"></h2>
+      <div class="inspector-en" id="ins-en"></div>
+    </div>
+    <div class="inspector-body" id="ins-body"></div>
+  </aside>
+
+  <section class="tour-bar" id="tour-bar" aria-label="信任爬坡导览">
+    <div class="tour-header">
+      <div class="tour-steps-rail" id="tour-steps-rail" role="tablist" aria-label="导览步骤"></div>
+      <button class="btn btn-compact" id="tour-exit" type="button">退出导览</button>
+    </div>
+    <h2 class="tour-title" id="tour-title"></h2>
+    <p class="tour-desc" id="tour-desc"></p>
+    <div class="tour-footer">
+      <button class="btn btn-compact" id="tour-autoplay" type="button">自动播放</button>
+      <div class="tour-nav-group">
+        <button class="btn btn-compact" id="tour-prev" type="button">上一步</button>
+        <button class="btn btn-primary btn-compact" id="tour-next" type="button">下一步</button>
+      </div>
+    </div>
+  </section>
+
+<script>
+(() => {
+  'use strict';
+
+  const PILLARS = {
+    root: { name: '核心母题', color: '#162231' },
+    p1:   { name: '信任曲线与范式跃迁', color: '#0F62FE' },
+    p2:   { name: '验证闭环：信任基石', color: '#0E7C66' },
+    p3:   { name: 'P-Stack 与盲测 Eval', color: '#B45309' },
+    p4:   { name: '云端规模化与 Benny', color: '#5B3FD9' },
+    p5:   { name: 'Dune 架构与硬约束栈', color: '#BE123C' },
+    p6:   { name: 'Token ROI 与全员协作', color: '#C2410C' }
+  };
+
+  const TREE_DATA = {
+    id: 'root',
+    pillar: 'root',
+    title: '如何建立对 AI Agent 的信任并规模化到自动合并',
+    en: 'Trusting & Scaling AI Agents to Auto-Merge',
+    subtitle: 'Lauren Tan 5 个月从单 Agent 微管理到夜间自动合并 20 PRs、月产 1000 PRs 的完整工程体系',
+    badge: '核心母题',
+    timestamp: '0:00',
+    insight: '让 Agent 从“需要盯着每一步输出的工具”变成“睡觉时自动修 Bug 并合并 PR 的同事”，核心瓶颈不是模型不够强，而是工程师如何系统性地建立「信任（Trust）」。通过「验证闭环 → Skill 沉淀与盲测 Eval → 云端自动化 → 强约束架构（Dune）」，信任曲线与交付产能同步指数级攀升。',
+    cases: [
+      '加入 Cursor 仅 5 个月：从第 1 个月摸索代码库，跃升至上月落地 1,000 PRs，本月 12 号已近 800 PRs',
+      '早晨醒来已有 20 个 PR 被 Agent 自动合并到 main 分支，直接在主干审查且质量过关',
+      '全篇围绕 6 大支柱展开：信任曲线、验证闭环、Skill/Eval、云端 Agent、Dune 五层护栏、Token ROI 与非技术协作'
+    ],
+    quote: {
+      en: '"The big theme for me as I\'ve been using agents to write code is: how do you trust it? You can\'t spawn 100 agents when you don\'t even trust the output of one agent."',
+      zh: '“使用 Agent 写代码对我而言最大的母题是：你如何信任它？当你连一个 Agent 的输出都不敢信任时，你根本不可能并行拉起 100 个 Agent。”'
+    },
+    children: [
+      {
+        id: 'p1',
+        pillar: 'p1',
+        title: '信任曲线与工程范式跃迁',
+        en: 'Trust Curve & Paradigm Shift',
+        subtitle: '从高度在环微管理，到爬升信任曲线实现 1000 PRs/月 与主厨式系统设计',
+        badge: '1000 PRs/月',
+        timestamp: '0:54',
+        insight: '管理 Agent 与管理人类工程团队高度同构：缺乏信任就只能微管理（看紧每一步输出），无法并行；唯有把工程标准编码进系统，才能沿着信任曲线攀升，释放高并发产能。',
+        cases: [
+          '信任曲线与 Cursor 代码贡献曲线呈镜像增长：信任越高，人工介入越少，交付速度越快',
+          '不存在跳过信任爬坡的捷径，每个工程师都必须建立符合自身质量标准的验证与护栏'
+        ],
+        quote: {
+          en: '"If I\'m an engineering manager and I don\'t trust my team, my mode of operation is micro-management."',
+          zh: '“如果我是工程经理却不信任团队，我的运作模式就只能是微管理——不断站在下属身后盯着检查。”'
+        },
+        children: [
+          {
+            id: 'p1_1',
+            pillar: 'p1',
+            title: '信任危机与微管理陷阱',
+            en: 'Trust Deficit & Micromanagement',
+            subtitle: 'Agent 自信幻觉“第100次找到罪魁祸首”导致信任崩塌，锁死在单线程在环模式',
+            badge: '幻觉痛点',
+            timestamp: '1:19',
+            insight: '资深工程师拥有丰富的工程直觉与品味，当 Agent 不读代码就靠瞎猜并“第 100 次自信宣称找到 Smoking Gun（铁证）”时，工程师会迅速丧失信任，退回逐行提示的低效循环。',
+            cases: [
+              '在无信任状态下，只能深度在环操作 1~3 个本地 Agent，盯着每一次工具调用与输出',
+              '试图在低信任区直接并行 100 个 Agent 只会制造灾难并浪费大量 Token'
+            ],
+            quote: {
+              en: '"Confidently stating that they found the smoking gun for the hundredth time, but it\'s actually not the real problem — you lose a lot of trust."',
+              zh: '“它第 100 次自信地宣称找到了铁证，但其实根本不是真正的问题——这会让你彻底失去信任。”'
+            }
+          },
+          {
+            id: 'p1_2',
+            pillar: 'p1',
+            title: '5 个月爬坡与夜间自动合并',
+            en: '5-Month Ramp & 20 Auto-Merged PRs',
+            subtitle: '从首月低产到上月 1,000 PRs、本月 12 号近 800 PRs，醒来直接审 main',
+            badge: '20 PRs/夜',
+            timestamp: '3:18',
+            insight: '真正的规模化不是“狂发垃圾代码（slop）”，而是在完备验证与硬护栏托底后，敢于让 Agent 自动合并 PR，人类转为在 main 分支做高阶抽检与方向把控。',
+            cases: [
+              '第 1 个月：刚入职 Cursor 熟悉代码库，产出极低',
+              '第 4 个月（上月）：落地 1,000 个 PR；第 5 个月截至 12 号已近 800 个 PR',
+              '分享当天早晨醒来：20 个 PR 已由 Agent 自动合并上线，质量经检查完全合格'
+            ],
+            quote: {
+              en: '"I woke up today, and there were like 20 PRs landed, and I just reviewed them on main... Last month I shipped 1,000 PRs."',
+              zh: '“我今天醒来发现已经有 20 个 PR 自动合进了 main，而且质量很好……上个月我一共交付了 1000 个 PR。”'
+            }
+          },
+          {
+            id: 'p1_3',
+            pillar: 'p1',
+            title: '角色演进：工程经理与主厨隐喻',
+            en: 'Engineering Manager & Head Chef',
+            subtitle: '不再亲自炒每道菜，而是设计厨房动线、配齐厨具并统筹副厨与帮厨',
+            badge: 'Head Chef',
+            timestamp: '23:03',
+            insight: 'AI 时代的工程师不再是逐行手写代码的厨工，而是餐厅「主厨（Head Chef）」：核心职责是搭建厨房环境（工具链、验证闭环、架构护栏）、分配工位，并让 PM 和设计师也能安全出菜。',
+            cases: [
+              '主厨（工程师）负责厨房基础设施与品控标准，副厨/帮厨（Agents）负责并行烹饪',
+              '工程师的新职责：把代码库维持在让 PM、设计师都能贡献高质量代码的状态'
+            ],
+            quote: {
+              en: '"You\'re the head chef. You\'re not cooking all the food yourself anymore... it\'s your job to set up the kitchen."',
+              zh: '“你是主厨，不再亲自炒每一道菜……你的工作是搭建好整个厨房环境并合理分配任务。”'
+            }
+          }
+        ]
+      },
+      {
+        id: 'p2',
+        pillar: 'p2',
+        title: '验证闭环：信任的第一基石',
+        en: 'Verification Closes the Loop',
+        subtitle: '工具箱中最重要的技能：让 Agent 像真实用户一样运行、采集 Trace 并自证正确',
+        badge: '核心第一技',
+        timestamp: '5:39',
+        insight: '验证（Verification）是把 Agent 从“纸上谈兵”推向“真正可信”的分水岭。它或许不能保证代码写得极其优雅，但至少能保证代码“真实跑通且正确”，把人类从人肉复制报错的死循环中解放出来。',
+        cases: [
+          '让 Agent 具备运行应用、抓 CPU Trace、采集 Heap Snapshot、操控 iOS 模拟器等真实观测能力',
+          '只要你的应用如何暴露给用户，就应赋予 Agent 同等的操作与检验通路'
+        ],
+        quote: {
+          en: '"The most important skill in your toolbox is verification. It doesn\'t guarantee good code, but it allows them to at least write correct code."',
+          zh: '“你工具箱里最重要的技能就是验证。它不保证 Agent 写出优雅代码，但至少确保它写出正确的代码。”'
+        },
+        children: [
+          {
+            id: 'p2_1',
+            pillar: 'p2',
+            title: '打破「人类即验证瓶颈」',
+            en: 'Human-as-Verifier Bottleneck',
+            subtitle: '入职首周赶 Agent Swarm 死线，手动截火焰图喂给 Agent 惨痛低效',
+            badge: '首周教训',
+            timestamp: '7:38',
+            insight: '没有验证技能时，人类自己就是验证器（You are the verifier），必须不断拉起本地构建、复现、截屏、贴控制台报错——这让你死死卡在循环里，彻底丧失并行可能。',
+            cases: [
+              '入职 Cursor 原定进 Cloud Agents 团队，因精通 React 被临时调去支援 Agent Window',
+              'Agent Swarm 一周后上线，面对陌生代码库手动看 Chrome DevTools 火焰图并截图发给 Agent，Agent 屡次猜错根因'
+            ],
+            quote: {
+              en: '"Without a verification skill, you are the verifier. You\'re the bottleneck... there\'s really no way to parallelize."',
+              zh: '“没有验证技能时，你本人就是验证器、就是整个流程的瓶颈，根本无从并行。”'
+            }
+          },
+          {
+            id: 'p2_2',
+            pillar: 'p2',
+            title: 'Control Glass 控制技能',
+            en: 'control-glass Skill (CDP)',
+            subtitle: '为 Cursor Agent Window（代号 Glass）打造的首个控制技能，直连 CDP',
+            badge: 'CDP 操控',
+            timestamp: '9:16',
+            insight: '无论是 Electron 应用、Web 应用还是 iOS App，都可以让 Agent 自己编写一个程序化控制技能（借助 Chrome DevTools Protocol 或 Apple 模拟器工具），自主启动、点击、采样与断言。',
+            cases: [
+              'Glass 是 Cursor Agent Window 的内部代号，control-glass 是 Lauren 写的第一个 Skill',
+              'Agent 可直接通过 CDP 跑开发版构建、抓性能火焰图与内存快照，彻底闭环性能调优'
+            ],
+            quote: {
+              en: '"You can teach your agent how to use the Chrome DevTools Protocol... your agent can very easily make one for you."',
+              zh: '“你可以教 Agent 使用 Chrome DevTools 协议，事实上 Agent 自己就能轻松帮你写出这样的控制技能。”'
+            }
+          },
+          {
+            id: 'p2_3',
+            pillar: 'p2',
+            title: 'Feature Map 应用导航地图',
+            en: 'Feature Map for UI Navigation',
+            subtitle: '解决 Agent 拿到控制权后“瞎点乱撞”的难题，连“截图+??”都能精准定位',
+            badge: '导航地图',
+            timestamp: '10:01',
+            insight: '只有控制工具（CDP）远远不够——Agent 不知道界面结构就会像无头苍蝇一样乱点消耗上下文。Feature Map 相当于给 Agent 配备了一张完整的 UI 导航图，记录功能层级、快捷键、DOM 属性与 CDP 选择器。',
+            cases: [
+              '痛点：用户反馈“左侧边栏卡顿”或“PR Tab 坏了”，没有地图时 Agent 疯狂搜代码却找不到 UI 入口',
+              '实战威力：Cursor 内部 Slack 频道常收到极低质反馈——仅一张截图加两个问号“??”，有了 Feature Map 后 Agent 立刻知道对应哪个组件及如何到达'
+            ],
+            quote: {
+              en: '"Often someone just puts a screenshot and says \'??\'. Without a feature map your agent has no clue; with it, it knows exactly how to navigate."',
+              zh: '“常有人只丢一张截图加两个问号。没有 Feature Map 时 Agent 一头雾水，有了它就能精准导航到每个功能。”'
+            },
+            children: [
+              {
+                id: 'p2_3_1',
+                pillar: 'p2',
+                title: '自动生成与持续维护技能',
+                en: 'create & maintain verification',
+                subtitle: 'P-Stack 内置两大元技能：自动探索代码生成地图，并随产品迭代同步刷新',
+                badge: 'P-Stack 内置',
+                timestamp: '11:32',
+                insight: 'Feature Map 不是靠人肉苦苦手写维护的，而是交给元技能自动扫描代码库生成初版，并在产品演进后由维护技能持续同步，保证地图永不过期。',
+                cases: [
+                  'create-verification：自动探索代码库，生成全套验证工具与初始 Feature Map',
+                  'maintain-verification：随代码变更增量更新地图与选择器，防止验证技能腐化'
+                ],
+                quote: {
+                  en: '"It ships create-verification to explore the code and build the initial feature map, plus maintain-verification to keep it up-to-date."',
+                  zh: '“插件内置了 create-verification 自动探索代码生成初始地图，以及 maintain-verification 持续保持同步。”'
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'p3',
+        pillar: 'p3',
+        title: 'P-Stack 技能工程与盲测 Eval',
+        en: 'P-Stack Skills & Eval Playbook',
+        subtitle: '用 Markdown 技能拉升模型潜空间，并用盲测 Eval + /loop 自动爬山打磨',
+        badge: 'Eval 爬山',
+        timestamp: '13:44',
+        insight: '把工程师的隐性经验显性化为 Skill（Markdown 指令），再用类似单元测试的盲测 Eval 持续量化评估与自动迭代，是维持高质量 Agent 行为的核心飞轮。',
+        cases: [
+          'P-Stack（Potato Sack）原本并非宏大规划，而是从一次次观察 Agent 失败模式中渐进沉淀而成',
+          '每次修改 Skill 后都会跑 Eval Playbook，跨多模型矩阵检验真实收益'
+        ],
+        quote: {
+          en: '"An eval is like a unit test for an agent. You don\'t need a special framework — you can build one as rigorous as you want."',
+          zh: '“Eval 就像 Agent 的单元测试。你不需要什么特殊框架，可以按自己的严谨程度直接搭建。”'
+        },
+        children: [
+          {
+            id: 'p3_1',
+            pillar: 'p3',
+            title: 'P-Stack 与潜空间拉升',
+            en: 'P-Stack & Latent Space Pulling',
+            subtitle: '调侃 YC Garry Tan 的 G-Stack；用高质量先验 Token 把模型拉向更聪明的潜空间',
+            badge: 'Potato Sack',
+            timestamp: '13:44',
+            insight: 'LLM 本质是预测下一个 Token，Skill 本质是高质量的先验上下文（Markdown）。给新入职的“高超但无业务背景的程序员”一份精良操作手册，就能把模型拉进更高维的智能潜空间。',
+            cases: [
+              '命名梗：与 YC CEO Garry Tan 同姓（无亲戚关系），调侃他的 G-Stack 而起名 P-Stack（Potato Sack）',
+              '代表技能 how：观察到 Agent 爱瞎猜不读代码，于是做成 Skill 强制要求“停止幻觉、先搜代码、多用 Subagent”'
+            ],
+            quote: {
+              en: '"When you give it high-quality tokens to begin with, it can pattern match on a higher latent space that\'s smarter."',
+              zh: '“当你一开始就喂给它高质量 Token，它就能在更聪明的潜空间里进行模式匹配。”'
+            }
+          },
+          {
+            id: 'p3_2',
+            pillar: 'p3',
+            title: '盲测 Eval Playbook',
+            en: 'Blind Multi-Subagent Eval Playbook',
+            subtitle: '隐藏目录名防止 Agent 察觉在“考试”，在 Cursor 多模型矩阵上横向跑分',
+            badge: '防作弊盲测',
+            timestamp: '18:43',
+            insight: 'Agent 非常敏锐——一旦察觉自己处于评测环境中，就会刻意改变行为导致评测失真。P-Stack 的 Eval Playbook 通过隔离并巧妙命名目录实现严格盲测。',
+            cases: [
+              '流程：主协调器 Agent 制定 Rubric 评分标准，派生大批 Subagent 在独立且隐藏意图的目录中执行任务',
+              '多模型矩阵：依托 Cursor 支持多模型的优势，一次性横评同一 Skill 在不同模型上的稳定表现'
+            ],
+            quote: {
+              en: '"It creates individual directories cleverly named to not let the sub-agent know it\'s being evaluated — because agents can tell and change their behavior."',
+              zh: '“它会为每个 Subagent 创建巧妙命名的独立目录，绝不让它知道自己正在被评测——因为 Agent 察觉后会改变行为。”'
+            }
+          },
+          {
+            id: 'p3_3',
+            pillar: 'p3',
+            title: '跨模型裁判与 /loop 爬山',
+            en: 'Cross-Model Judge & Hill Climbing',
+            subtitle: '用不同模型做 Judge 防偏见，用 /loop 循环迭代直至 10/10；初期做严厉副驾',
+            badge: '/loop 10/10',
+            timestamp: '20:39',
+            insight: 'Skill 维护需要极高品味与观察力：初期必须像结对编程里的“严厉副驾（Backseat Driver）”一样逐条审阅 Tool Calls 和思考块；成熟后则用跨模型裁判 + /loop 自动爬山优化。',
+            cases: [
+              '防裁判偏见：引入与执行者不同的模型充当 Judge 交叉打分，避免同源模型自吹自擂',
+              '自动爬山：在 Cursor 中执行 /loop，指令“不断循环优化该 Skill 直到所有 Eval 项达到 10/10”，control-glass 的 CLI 正是这样打磨出来的'
+            ],
+            quote: {
+              en: '"You can use /loop in Cursor and say: keep looping on this eval until everything is 10 out of 10."',
+              zh: '“你可以在 Cursor 里用 /loop 指令：持续在这个 Eval 上循环优化，直到每一项都拿到 10/10。”'
+            }
+          }
+        ]
+      },
+      {
+        id: 'p4',
+        pillar: 'p4',
+        title: '从本地观察到云端规模化',
+        en: 'Local-to-Cloud Scaling & Benny',
+        subtitle: '先在本地眼见为实建立信任，再全面押注云端 Agent，将个人工具变成全公司复利',
+        badge: '云端复利',
+        timestamp: '24:15',
+        insight: '云端 Agent 的真正威力在于“一次建设，全员受益”：当你把验证与控制技能沉淀好，云端 Agent 就能自主监听信号、在独立电脑上复现问题并交付结果，把单人效率放大为组织级基础设施。',
+        cases: [
+          '推进路线图：本地观察验证 → 信任建立 → 云端自动化接单 → 自动合并 PR',
+          '复用同一套控制技能，实现从个人工具到全团队、全公司共享的跨越'
+        ],
+        quote: {
+          en: '"These control skills pay a huge dividend because it\'s not just making you better — it levels up your whole team and whole company."',
+          zh: '“这些控制与验证技能回报巨大，它不只是让你一个人更强，而是拉升了整个团队乃至整个公司的水位。”'
+        },
+        children: [
+          {
+            id: 'p4_1',
+            pillar: 'p4',
+            title: '本地起步：先观测再放权',
+            en: 'Start Local to Observe',
+            subtitle: '切忌在低信任区直接拉起百千云端 Agent，否则只会疯狂烧钱制造噪音',
+            badge: '避坑指南',
+            timestamp: '24:15',
+            insight: '搭建验证技能的最佳起点一定是本地环境：只有亲眼看到 Agent 如何拉起应用、怎么调 API、卡在哪个交互节点，你才能建立真实体感与信任，再决定何时上云。',
+            cases: [
+              '本地可直观观察 Agent 与 CLI、桌面端 App 的每一步交互细节',
+              '警示：如果在微管理区就贸然拉起 100 或 1000 个云端 Agent，只会极其昂贵地浪费 Token'
+            ],
+            quote: {
+              en: '"Don\'t jump to spawning a hundred or a thousand cloud agents right now because you\'re just going to waste a lot of tokens."',
+              zh: '“千万别还没建立信任就一口气拉起一百或一千个云端 Agent，那只会极其昂贵地浪费海量 Token。”'
+            }
+          },
+          {
+            id: 'p4_2',
+            pillar: 'p4',
+            title: 'Benny：全自动云端复现 Agent',
+            en: 'Benny: Automated Bug Reproducer',
+            subtitle: '接管所有 Bug 报告，在云端独立桌面启动 Cursor 复用控制技能自动复现与验证',
+            badge: '明星案例',
+            timestamp: '25:48',
+            insight: 'Benny 是云端验证闭环的典范：无需人类介入，它自动拉起云端桌面、运行 Cursor、用 control-glass 与 Feature Map 复现用户反馈，并直接给出“问题是否存在/是否已在 main 修复”的定论。',
+            cases: [
+              '实战案例：用户提交 Bug 报告，Benny 在云端成功复现后交叉核对主干，发现 main 分支其实早已修复该问题',
+              '直接价值：省去工程师坐下来折腾 1 小时排查“修没修好”的时间，只需直接发一个新版本即可'
+            ],
+            quote: {
+              en: '"Benny takes all bug reports, opens its own cloud desktop, runs Cursor with the same control skills, and reproduces the bug automatically."',
+              zh: '“Benny 接管所有 Bug 报告，在云端打开自己的电脑，用同一套控制技能运行 Cursor 并自动复现问题。”'
+            }
+          },
+          {
+            id: 'p4_3',
+            pillar: 'p4',
+            title: '复利杠杆：从 Fork 到自建标准',
+            en: 'Fork, Adapt & Encode Taste',
+            subtitle: '不要盲信任何人的插件；可从 Fork P-Stack 起步，把自己的工程品味编码进系统',
+            badge: '品味编码',
+            timestamp: '28:55',
+            insight: '每个团队对“好代码”的定义不同。P-Stack 只是加速起步的脚手架，真正能让你爬上信任曲线顶端的，是把你自己珍视的工程标准编码进 Skill 并持续验证。',
+            cases: [
+              '建议路径：参考并 Fork P-Stack，按自家代码库与标准改造 Skill，再用验证闭环确认执行',
+              '当全公司共享这套云端技能后，每个新入职成员与 Agent 都能瞬间继承最高工程水位'
+            ],
+            quote: {
+              en: '"When you are able to encode all of your engineering standards into skills and verify your agents do them, you ascend this curve."',
+              zh: '“当你能把自己的工程标准全部编码进 Skill，并验证 Agent 确实在执行，你就能沿着信任曲线不断攀升。”'
+            }
+          }
+        ]
+      },
+      {
+        id: 'p5',
+        pillar: 'p5',
+        title: 'Dune 架构与五层硬约束栈',
+        en: 'Dune Architecture & 5-Layer Guardrails',
+        subtitle: '用 600+ PRs 重构绿地代码库，让 CI 吸收全部痛苦，实现“最短路径即最佳路径”',
+        badge: '600 PRs 重构',
+        timestamp: '30:05',
+        insight: '大厂（如 Meta）的棕地基建原本是为了防止“人类烂代码”而建的护栏，如今恰恰成为 Agent 时代的天然优势；而绿地 Vibe Coding 项目若不建立强硬约束，必然滑向失控的“有机架构”。',
+        cases: [
+          '名言：在 AI 烂代码（AI slop）之前，大厂早就饱受人类烂代码（human slop）之苦',
+          'Dune 架构是 GrokBot 能够支持夜间自动合并 20 PRs 且不回归性能的根本保障'
+        ],
+        quote: {
+          en: '"A lot of big tech company problems are now everybody\'s problems. Before AI slop, we had human slop."',
+          zh: '“很多曾经只有大厂才面临的问题，现在成了所有人的问题。在 AI 烂代码之前，我们早就见识过人类烂代码。”'
+        },
+        children: [
+          {
+            id: 'p5_1',
+            pillar: 'p5',
+            title: '绿地失控与 600 PRs 重构',
+            en: 'Organic Architecture & 600-PR Rewrite',
+            subtitle: 'Vibe Coding 原型缺乏护栏会演变成“捷径堆砌的失控怪兽”，果断投入 600+ PRs 重构',
+            badge: '重写之辩',
+            timestamp: '32:47',
+            insight: '行业传统经验常劝人“别重写”，但在 Agent 时代需区分棕地与绿地：棕地若有大厂式防呆基建，Agent 反而表现极稳；绿地 Vibe Coding 原型毫无护栏，Agent 每次都选最省事的捷径，最终彻底失控，必须尽早用强约束架构重写。',
+            cases: [
+              'GrokBot 早期也是极速 Vibe Coding 出来的绿地原型，人类完全不看代码，迅速滋生“有机架构（Organic Architecture）”',
+              'Lauren 投入了 600+ PRs 将整个 GrokBot 重构至 Dune 架构，如今已经达到“几乎不再需要读代码”的境界'
+            ],
+            quote: {
+              en: '"I invested over 600 PRs refactoring all of GrokBot to this new architecture... I\'ve gotten to a point where I really don\'t look at the code anymore."',
+              zh: '“我投入了 600 多个 PR 将整个 GrokBot 重构到这套新架构，如今已经到了我几乎不用再看代码的程度。”'
+            }
+          },
+          {
+            id: 'p5_2',
+            pillar: 'p5',
+            title: 'Dune 哲学：最短路径即最佳路径',
+            en: 'Dune: Shortest Path = Best Path',
+            subtitle: '“为 Agent 设计的 Electron 版 Next.js”，高度约定 + 单目录聚合，迎合 Agent 抄近路天性',
+            badge: 'Agent-First',
+            timestamp: '43:33',
+            insight: '不要对抗 Agent 喜欢“抄近路”和“复制现有模式”的天性，而要顺势而为：通过极度规整的框架概念与目录聚合，把“最省事的写法”直接设计成“最正确的架构路径”。',
+            cases: [
+              '框架内置清晰名词：Feature、Entry Points、Transcript Cards（对话卡片），创建方式高度模板化',
+              '单目录聚合（Co-location）：一个功能（如 onboarding）的所有代码全在同一个目录，Agent 无需到处 grep，80% 工作都在该目录闭环',
+              '面向“最笨的 Agent”设计（Designed for the dumbest agent），不需要模型临场发挥架构判断'
+            ],
+            quote: {
+              en: '"The shortest path is the best path. Agents like to take shortcuts — so why not make that the best way to solve the problem?"',
+              zh: '“最短路径即最佳路径。Agent 天生爱抄近路——那为什么不直接把抄近路设计成解决问题的最佳方式？”'
+            }
+          },
+          {
+            id: 'p5_3',
+            pillar: 'p5',
+            title: '反直觉硬禁令清单（CI 极严）',
+            en: 'Strict CI Bans (Agents Absorb Pain)',
+            subtitle: '在 GrokBot 里写代码“烦人到极点”，但全部痛苦由 Agent 吸收，换来零性能回归',
+            badge: 'CI 红灯',
+            timestamp: '39:00',
+            insight: '凡是观察到 Agent 容易犯错、写砸或引入隐性性能回归的模式，一律直接禁止并做成 CI 硬报错。人类觉得繁琐的严苛检查，Agent 可以毫无怨言地反复修正直到全绿。',
+            cases: [
+              '虚拟化列表底层由新库 Pretext 驱动；同时针对 React 与 Electron 痛点设立多项硬红线',
+              '对比：Cursor Agent Window 尚未引入 Dune 架构，海量 PR 不断引发性能与稳定性回归，后续计划全面回迁'
+            ],
+            quote: {
+              en: '"CI is actually very annoying to write code in GrokBot, but agents absorb all of that annoyance."',
+              zh: '“在 GrokBot 里写代码其实被 CI 管得极其烦人，但所有的烦躁都由 Agent 替人类吸收了。”'
+            },
+            children: [
+              {
+                id: 'p5_3_1',
+                pillar: 'p5',
+                title: '禁用 useEffect 与代码注释',
+                en: 'Ban useEffect & Code Comments',
+                subtitle: '封杀 React 最大脚枪，并一刀切禁掉 99% 在写过期废话的 Agent 注释',
+                badge: '硬禁令',
+                timestamp: '39:18',
+                insight: '规则越明确、越无例外，Agent 越不犯错。禁用 useEffect 消除了 React 状态同步灾难；禁用代码注释则消灭了 Agent 滥写“历史口水注释”的顽疾。',
+                cases: [
+                  '只要代码出现 useEffect，CI 直接红灯报错拒绝合并',
+                  '99% 的 Agent 注释都在记录无关历史，例如把一次 PR 评审意见写成“Lauren 说永远别这么做”留在代码里'
+                ],
+                quote: {
+                  en: '"99% of the time agents write code comments describing some irrelevant historical thing, like \'Lauren said you should never do this\'."',
+                  zh: '“99% 的时候 Agent 写的注释都是无关的历史废话，比如把某次 PR 吐槽写进代码说‘Lauren 说永远别这么做’。”'
+                }
+              },
+              {
+                id: 'p5_3_2',
+                pillar: 'p5',
+                title: 'Electron 进程强隔离与 16ms 红线',
+                en: 'Process Isolation & 16ms Frame Budget',
+                subtitle: '拆分 electron-main 与 electron-renderer，依赖图 CI 严防误导入拖垮 60 FPS',
+                badge: '16ms / 60FPS',
+                timestamp: '41:18',
+                insight: '桌面端卡顿往往源于把重计算或重 IO 代码误引入渲染进程，抢占 60 FPS 下每帧仅 16ms 的渲染预算。Dune 把进程边界直接变成目录与依赖图硬约束。',
+                cases: [
+                  '目录物理隔离：electron-main 与 electron-renderer 严格分家',
+                  '依赖图 CI 检查：只要跨目录非法 import，编译与 CI 直接失败，从根源消灭 Long Task 掉帧'
+                ],
+                quote: {
+                  en: '"If you want 60 FPS, every frame has to be done in 16ms... we check the dependency graph in CI so you can\'t accidentally import across directories."',
+                  zh: '“要做到 60 FPS，每一帧必须在 16ms 内画完……我们用依赖图 CI 严格阻断主进程与渲染进程的跨目录误导入。”'
+                }
+              }
+            ]
+          },
+          {
+            id: 'p5_4',
+            pillar: 'p5',
+            title: '五层约束栈：硬约束 > 软约束',
+            en: '5-Layer Enforcement Stack',
+            subtitle: '架构目录与静态分析/Lint/编译器（硬红灯）远胜 Rules、Skills 与 BugBot（软提示）',
+            badge: '硬大于软',
+            timestamp: '45:50',
+            insight: '如果只依赖 Rules、Skills、Style Guide 或 AI Review（BugBot），Agent 总会遗忘或偶尔漏执行，代码库沦为垃圾场只是时间问题。必须把核心不变量下沉到能让 CI 变红的硬约束层。',
+            cases: [
+              '硬约束层（CI 直接变红）：1) 严格架构/目录/导入图阻断；2) 静态分析、自定义 Lint、编译器诊断',
+              '软约束层（辅助叠加）：3) Rules (AGENTS.md)；4) Skills；5) BugBot（Cursor CI 自动审查工具）',
+              '技术栈启示：Rust 在 AI 时代再度走红，正因为 Borrow Checker 编译器极其严苛——只要禁用 unsafe 且能编译通过，人类就敢高度信任'
+            ],
+            quote: {
+              en: '"If you only have rules, bug bot, skills, and a style guide, it\'s only a matter of time before your code base looks like complete trash."',
+              zh: '“如果你只靠 Rules、BugBot、Skills 和代码规范文档，你的代码库彻底沦为垃圾场只是时间问题。”'
+            },
+            children: [
+              {
+                id: 'p5_4_1',
+                pillar: 'p5',
+                title: '人工 Code Review 是坏味道',
+                en: 'Human Code Review = Code Smell',
+                subtitle: '每次在 PR 里人工提醒“别这么写”都是反模式，应立即转化为 Lint 或 CI 硬规则',
+                badge: '原子小 PR',
+                timestamp: '47:51',
+                insight: '最糟糕的境地是困在“人工 Code Review 地狱”里靠肉眼捍卫代码不变量。正确的条件反射是：每当想写一条评审意见，就问“怎么把它变成 Lint/CI 报错或彻底消除这类问题？”',
+                cases: [
+                  'PR 粒度实践：虽无死板行数上限（通常 50~1000 行），但鼓励 Agent 拆分为原子化小 PR',
+                  'Git 历史本身是极丰富的上下文，小 PR 能精准定位与一键回滚，避免陷入 40,000 行巨无霸 PR 的噩梦'
+                ],
+                quote: {
+                  en: '"Every time a human has to comment \'you should not do this\' on a PR, treat it as a code smell — turn it into a lint rule or CI failure."',
+                  zh: '“每次需要人类在 PR 上评论‘你不该这么写’，都应视为代码坏味道——立刻把它变成 Lint 或 CI 硬报错。”'
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'p6',
+        pillar: 'p6',
+        title: 'Token 经济学与全员 AI 协作',
+        en: 'Token ROI & Non-Tech Collaboration',
+        subtitle: '前期烧 Token 换精益组织与全员贡献能力；GrokBot 成为非技术人员的 Cursor 时刻',
+        badge: 'ROI 与全员',
+        timestamp: '49:19',
+        insight: '面对“普通团队没有无限 Token 怎么办”的质疑，Lauren 给出了工程领导者视角的 ROI 账本：用可控的前期 Token 投入替代扩张成万人大厂的人力与沟通成本，并用硬约束架构释放非技术团队的生产力。',
+        cases: [
+          '前期重构与搭护栏确实消耗 Token，但建成后连较便宜、非顶级巨无霸的模型也能写出高质量代码',
+          '组织形态跃迁：保持极度精益（Nimble），却拥有一支全天候交付的 Agent 军团'
+        ],
+        quote: {
+          en: '"Agents are all about allowing you to do things that you couldn\'t do before — like enforcing this level of constraints by myself."',
+          zh: '“Agent 真正的价值在于让你做到过去绝对做不到的事——比如仅凭我一个人就在整个代码库强制推行这种级别的架构约束。”'
+        },
+        children: [
+          {
+            id: 'p6_1',
+            pillar: 'p6',
+            title: 'Token ROI 与精益组织账本',
+            en: 'Token ROI vs 10k-Person Org Overhead',
+            subtitle: '高薪工程师耗时数年 vs 投入 Token 一次性筑牢护栏，拒绝膨胀为 Meta 式万人组织',
+            badge: '精益杠杆',
+            timestamp: '49:33',
+            insight: '在 AI 时代前，单靠一名工程师根本不可能在短时间内完成框架搭建、全量 600 PRs 重构与全套验证体系。相比招人扩编带来的规划与协同内耗，把 Token 投资在基础设施上 ROI 极高。',
+            cases: [
+              '不愿变成 Meta 那样的 10,000 人工程组织（规划与协调开销极大且无趣），更希望保持敏捷精悍',
+              '护栏建成后的二次红利：不必每次都用最贵的超大模型，连普通/较弱的 Agent 也能在护栏内稳定写出好代码'
+            ],
+            quote: {
+              en: '"The trade-off is: do you hire someone to do this, or spend tokens to set up a code base so even the dumbest agents do a good job?"',
+              zh: '“真正的权衡在于：你是多招人来做这件事，还是花 Token 把代码库改造成连最笨的 Agent 都能做好？”'
+            }
+          },
+          {
+            id: 'p6_2',
+            pillar: 'p6',
+            title: 'Grok 4.6 与成本-智能帕累托前沿',
+            en: 'Grok 4.6 & Cost-Intelligence Pareto Frontier',
+            subtitle: '同日发布 Grok 4.6：与 4.5 单价相同但智能大幅跃升，追求性价比最优解',
+            badge: 'Grok 4.6',
+            timestamp: '52:21',
+            insight: '行业并非一味追求造出史上最大、推理昂贵的巨型模型；Cursor 与 SpaceX AI 共同优化的是“成本 vs 智能”的帕累托前沿（Pareto Frontier），让大规模 Agent 并发在经济上完全可行。',
+            cases: [
+              '分享当日正式发布 Grok 4.6：Benchmark 表现极强，但每 Token 价格与 Grok 4.5 保持一致',
+              '同价位获得更高智能密度，直接放大大规模云端 Agent 与自动迭代的 ROI'
+            ],
+            quote: {
+              en: '"Same cost per token as 4.5, more intelligence for the same cost — optimizing that Pareto frontier of cost versus intelligence."',
+              zh: '“与 4.5 相同的单 Token 成本，却换来更高的智能——这正是成本与智能的帕累托前沿。”'
+            }
+          },
+          {
+            id: 'p6_3',
+            pillar: 'p6',
+            title: 'GrokBot：非技术人员的 Cursor 时刻',
+            en: 'GrokBot: iMessage-like Agent Orchestration',
+            subtitle: '像 iMessage 一样给 Agent 起名编排；PM 与设计师直接修 Bug 提 PR，一键盖章',
+            badge: 'PM 直接提 PR',
+            timestamp: '54:30',
+            insight: 'IDE、CLI 和 Agents Window 是面向开发者的硬核工具；GrokBot 用极其亲切的类 iMessage 交互，让每个 Agent 像真实同事一样拥有名字与身份，彻底打破非技术人员使用多 Agent 编排的门槛。',
+            cases: [
+              '自然编排场景：客户经理为每个客户配 1 个专属 Agent；PM 用 Agent 自动汇总“昨晚 Lauren 干了哪些活”',
+              '跨职能代码交付：PM 和设计师直接用 GrokBot 修 Bug 提 PR，因为有 Dune 严苛护栏兜底，Lauren 审查后直接“完美，盖章（Stamp）”'
+            ],
+            quote: {
+              en: '"GrokBot is basically the Cursor moment for people who are not in tech... it looks like iMessage, and PMs are shipping code too."',
+              zh: '“GrokBot 基本就是非技术人员的 Cursor 时刻……它长得像 iMessage，而且我们的 PM 现在也在直接交付代码。”'
+            }
+          }
+        ]
+      }
+    ]
+  };
+
+  // Cross-pillar causal links (shown quietly when inspecting a related node)
+  const CROSS_LINKS = [
+    { from: 'p2', to: 'p1_2', label: '验证闭环建立信任', color: '#0E7C66' },
+    { from: 'p2_3', to: 'p4_2', label: '复用导航图云端复现', color: '#0E7C66' },
+    { from: 'p3_2', to: 'p3_1', label: '盲测评分驱动 Skill 进化', color: '#B45309' },
+    { from: 'p3_3', to: 'p2_2', label: '/loop 自动打磨验证工具', color: '#B45309' },
+    { from: 'p5_4', to: 'p1_2', label: '硬护栏兜底夜间自动合并', color: '#BE123C' },
+    { from: 'p5_2', to: 'p6_3', label: '严苛架构赋能非技术提 PR', color: '#BE123C' },
+    { from: 'p1_2', to: 'p1_3', label: '脱离执行升维为主厨', color: '#0F62FE' },
+    { from: 'p5_1', to: 'p6_1', label: '前期重构换长期 ROI 复利', color: '#C2410C' }
+  ];
+
+  // 8-Step Trust Ramp-Up Guided Tour
+  const STORY_TOUR = [
+    {
+      nodeId: 'p1_1',
+      title: '1. 起点困境：为什么你不敢并行 100 个 Agent？',
+      desc: '当 Agent 不读代码就“第 100 次自信宣称找到罪魁祸首”时，信任瞬间崩塌。没有信任，你只能像微管理型经理一样死盯 1~3 个本地 Agent，永远无法规模化。'
+    },
+    {
+      nodeId: 'p2_2',
+      title: '2. 第一块基石：用 Verification 与 Control Glass 闭环',
+      desc: '告别“人类当验证器”的人肉截屏瓶颈。通过 CDP 打造 control-glass 技能，让 Agent 自己启动应用、抓 CPU 火焰图和内存快照，至少先保证代码真实跑通。'
+    },
+    {
+      nodeId: 'p2_3',
+      title: '3. 补齐上下文：Feature Map 让 Agent 不再瞎点乱撞',
+      desc: '光有控制权还不够，Feature Map 记录了所有功能入口、快捷键与 DOM 选择器。哪怕 Slack 里只丢了一张截图加“??”，Agent 也能直达现场。'
+    },
+    {
+      nodeId: 'p3_2',
+      title: '4. 保持高质量：P-Stack 技能与盲测 Eval 爬山',
+      desc: '把失败经验沉淀为 Markdown Skill 拉升模型潜空间；用巧妙隐藏目录名的盲测 Eval Playbook 防止 Agent 察觉在考试，再配合跨模型 Judge 与 /loop 自动爬山到 10/10。'
+    },
+    {
+      nodeId: 'p4_2',
+      title: '5. 从本地上云：Benny 实现全公司级复利',
+      desc: '在本地亲眼观察并建立信任后全面上云。云端 Agent Benny 自动接管所有 Bug 报告、复用同一套控制技能在独立桌面复现，甚至直接确认 main 已修复，省去 1 小时人工排查。'
+    },
+    {
+      nodeId: 'p5_2',
+      title: '6. 架构终局：600 PRs 重构出 Dune 与五层硬约束栈',
+      desc: '绿地 Vibe Coding 没有护栏必然失控。Lauren 用 600+ PRs 重构出“最短路径即最佳路径”的 Dune 架构：禁 useEffect、禁注释、强制 Electron 进程隔离与 16ms 红线，把人工 Review 坏味道全部升级为 CI 红灯。'
+    },
+    {
+      nodeId: 'p1_2',
+      title: '7. 登顶信任曲线：夜间自动合并 20 PRs，月产 1000 PRs',
+      desc: '验证闭环与硬护栏双保险就位后，早晨醒来 20 个 PR 已自动合进 main，上月落地 1000 PRs。工程师正式升维为设计厨房环境的主厨（Head Chef）。'
+    },
+    {
+      nodeId: 'p6_3',
+      title: '8. 组织外溢：Token ROI 与非技术人员的 Cursor 时刻',
+      desc: '配合 Grok 4.6 的成本-智能帕累托前沿，GrokBot 用类 iMessage 交互让 PM 和设计师轻松编排 Agent 甚至直接修 Bug 提 PR——在 Dune 护栏保护下，Lauren 一眼通过直接盖章。'
+    }
+  ];
+
+  // Indexing
+  const nodeMap = new Map();
+  const parentMap = new Map();
+  const depthMap = new Map();
+
+  function indexTree(node, parent = null, depth = 0) {
+    nodeMap.set(node.id, node);
+    parentMap.set(node.id, parent);
+    depthMap.set(node.id, depth);
+    if (node.children) {
+      node.children.forEach(c => indexTree(c, node, depth + 1));
+    }
+  }
+  indexTree(TREE_DATA);
+
+  const state = {
+    collapsed: new Set(['p2_3', 'p5_3', 'p5_4']),
+    allExpanded: false,
+    selectedId: null,
+    hoveredId: null,
+    tx: 120,
+    ty: 360,
+    zoom: 0.78,
+    pos: new Map(),
+    targetPos: new Map(),
+    tourActive: false,
+    tourIndex: 0,
+    tourTimer: null
+  };
+
+  const viewport = document.getElementById('viewport');
+  const world = document.getElementById('world');
+  const nodesLayer = document.getElementById('nodes-layer');
+  const layerTreeEdges = document.getElementById('layer-tree-edges');
+  const layerCrossEdges = document.getElementById('layer-cross-edges');
+  const inspector = document.getElementById('inspector');
+  const zoomReadout = document.getElementById('zoom-readout');
+  const btnToggleDepth = document.getElementById('btn-toggle-depth');
+  const btnTour = document.getElementById('btn-tour');
+
+  function getNodeSize(depth) {
+    if (depth === 0) return { w: 292, h: 136 };
+    if (depth === 1) return { w: 248, h: 102 };
+    if (depth === 2) return { w: 238, h: 94 };
+    return { w: 226, h: 86 };
+  }
+
+  function isVisible(id) {
+    let cur = parentMap.get(id);
+    while (cur) {
+      if (state.collapsed.has(cur.id)) return false;
+      cur = parentMap.get(cur.id);
+    }
+    return true;
+  }
+
+  function getVisibleChildren(node) {
+    if (!node.children || state.collapsed.has(node.id)) return [];
+    return node.children;
+  }
+
+  function computeTreeLayout() {
+    const gapY = 20;
+    const xByDepth = [0, 380, 725, 1055];
+    const subH = new Map();
+
+    function measure(node) {
+      const depth = depthMap.get(node.id);
+      const ownH = getNodeSize(depth).h + gapY;
+      const kids = getVisibleChildren(node);
+      if (kids.length === 0) {
+        subH.set(node.id, ownH);
+        return ownH;
+      }
+      let sum = 0;
+      kids.forEach((k, idx) => {
+        sum += measure(k);
+        if (idx > 0 && depth === 0) sum += 18;
+      });
+      const total = Math.max(ownH, sum);
+      subH.set(node.id, total);
+      return total;
+    }
+
+    const totalH = measure(TREE_DATA);
+    const result = new Map();
+
+    function place(node, topY) {
+      const depth = depthMap.get(node.id);
+      const kids = getVisibleChildren(node);
+      const x = xByDepth[depth] ?? (depth * 340);
+
+      if (kids.length === 0) {
+        result.set(node.id, { x, y: topY + subH.get(node.id) / 2 });
+        return;
+      }
+
+      let cursor = topY;
+      const childYs = [];
+      kids.forEach((k, idx) => {
+        if (idx > 0 && depth === 0) cursor += 18;
+        place(k, cursor);
+        childYs.push(result.get(k.id).y);
+        cursor += subH.get(k.id);
+      });
+      result.set(node.id, { x, y: (childYs[0] + childYs[childYs.length - 1]) / 2 });
+    }
+
+    place(TREE_DATA, -totalH / 2);
+    return result;
+  }
+
+  // Create Node Plates
+  const cardEls = new Map();
+
+  function createNodeCards() {
+    nodesLayer.innerHTML = '';
+    cardEls.clear();
+
+    nodeMap.forEach(node => {
+      const depth = depthMap.get(node.id);
+      const accent = PILLARS[node.pillar].color;
+      const el = document.createElement('div');
+      el.className = `node-card depth-${depth}`;
+      el.dataset.id = node.id;
+      el.tabIndex = 0;
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-label', node.title);
+      el.style.setProperty('--accent', accent);
+      el.style.zIndex = String(10 - depth);
+
+      const hasKids = node.children && node.children.length > 0;
+      const toggleHtml = hasKids
+        ? `<button class="toggle-badge" type="button" data-toggle="${node.id}" title="展开或折叠分支" aria-label="展开或折叠分支"></button>`
+        : '';
+
+      el.innerHTML = `
+        <div class="node-meta-row">
+          <span class="node-pill">${node.badge}</span>
+          <span class="node-time">${node.timestamp}</span>
+        </div>
+        <div class="node-title">${node.title}</div>
+        <div class="node-sub">${node.subtitle}</div>
+        ${toggleHtml}
+      `;
+
+      el.addEventListener('click', (e) => {
+        const toggleBtn = e.target.closest('[data-toggle]');
+        if (toggleBtn) {
+          e.stopPropagation();
+          toggleCollapse(node.id);
+          return;
+        }
+        e.stopPropagation();
+        selectNode(node.id, true);
+      });
+
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectNode(node.id, true);
+        }
+      });
+
+      el.addEventListener('mouseenter', () => {
+        state.hoveredId = node.id;
+        updateHighlightStyles();
+      });
+
+      el.addEventListener('mouseleave', () => {
+        if (state.hoveredId === node.id) {
+          state.hoveredId = null;
+          updateHighlightStyles();
+        }
+      });
+
+      nodesLayer.appendChild(el);
+      cardEls.set(node.id, el);
+    });
+  }
+
+  function updateToggleBadges() {
+    nodeMap.forEach(node => {
+      if (!node.children || node.children.length === 0) return;
+      const el = cardEls.get(node.id);
+      const btn = el.querySelector('[data-toggle]');
+      if (!btn) return;
+      const isCol = state.collapsed.has(node.id);
+      btn.classList.toggle('collapsed', isCol);
+      btn.textContent = isCol ? `+${node.children.length}` : '−';
+    });
+
+    const anyCollapsed = state.collapsed.size > 0;
+    state.allExpanded = !anyCollapsed;
+    btnToggleDepth.textContent = anyCollapsed ? '展开全部节点' : '收起至主干';
+  }
+
+  // SVG Edges
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function svgEl(tag, attrs = {}) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  }
+
+  function buildTreeCurve(fromId, toId) {
+    const p1 = state.pos.get(fromId);
+    const p2 = state.pos.get(toId);
+    if (!p1 || !p2) return '';
+    const s1 = getNodeSize(depthMap.get(fromId));
+    const s2 = getNodeSize(depthMap.get(toId));
+    const x1 = p1.x + s1.w / 2;
+    const y1 = p1.y;
+    const x2 = p2.x - s2.w / 2;
+    const y2 = p2.y;
+    const dx = Math.max(46, (x2 - x1) * 0.5);
+    return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+  }
+
+  function buildCrossCurve(fromId, toId, idx) {
+    const p1 = state.pos.get(fromId);
+    const p2 = state.pos.get(toId);
+    if (!p1 || !p2) return null;
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const sign = idx % 2 === 0 ? 1 : -1;
+    const bend = Math.min(200, Math.max(90, dist * 0.24)) * sign;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    const cx = (p1.x + p2.x) / 2 + nx * bend;
+    const cy = (p1.y + p2.y) / 2 + ny * bend;
+    return {
+      d: `M ${p1.x} ${p1.y} Q ${cx} ${cy} ${p2.x} ${p2.y}`,
+      lx: 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x,
+      ly: 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y
+    };
+  }
+
+  function rebuildEdges() {
+    layerTreeEdges.innerHTML = '';
+    layerCrossEdges.innerHTML = '';
+
+    nodeMap.forEach(node => {
+      if (!isVisible(node.id)) return;
+      const parent = parentMap.get(node.id);
+      if (!parent || !isVisible(parent.id)) return;
+      const d = buildTreeCurve(parent.id, node.id);
+      const color = PILLARS[node.pillar].color;
+      const depth = depthMap.get(node.id);
+
+      const path = svgEl('path', {
+        d,
+        class: 'edge-tree',
+        stroke: color,
+        'stroke-opacity': depth === 1 ? '0.62' : '0.45',
+        'stroke-width': depth === 1 ? '2.2' : '1.5',
+        'data-from': parent.id,
+        'data-to': node.id
+      });
+      layerTreeEdges.appendChild(path);
+    });
+
+    // Only draw cross-pillar links relevant to the currently focused node so the tree remains serene
+    const focusId = state.hoveredId || state.selectedId;
+    if (focusId) {
+      CROSS_LINKS.forEach((link, idx) => {
+        if (link.from !== focusId && link.to !== focusId) return;
+        if (!isVisible(link.from) || !isVisible(link.to)) return;
+        const geom = buildCrossCurve(link.from, link.to, idx);
+        if (!geom) return;
+
+        const path = svgEl('path', {
+          d: geom.d,
+          class: 'edge-cross',
+          stroke: link.color,
+          'stroke-opacity': '0.85',
+          'stroke-width': '1.8',
+          'marker-end': 'url(#arrow-cross)'
+        });
+        layerCrossEdges.appendChild(path);
+
+        const padW = link.label.length * 11 + 18;
+        const g = svgEl('g');
+        const rect = svgEl('rect', {
+          x: geom.lx - padW / 2,
+          y: geom.ly - 11,
+          width: padW,
+          height: 22,
+          rx: 4,
+          fill: '#FFFFFF',
+          stroke: link.color,
+          'stroke-width': '1.2'
+        });
+        const text = svgEl('text', {
+          x: geom.lx,
+          y: geom.ly + 4,
+          'text-anchor': 'middle',
+          fill: link.color,
+          'font-size': '11',
+          'font-weight': '600'
+        });
+        text.textContent = link.label;
+        g.appendChild(rect);
+        g.appendChild(text);
+        layerCrossEdges.appendChild(g);
+      });
+    }
+
+    updateHighlightStyles(false);
+  }
+
+  function applyPositions() {
+    nodeMap.forEach(node => {
+      const el = cardEls.get(node.id);
+      const vis = isVisible(node.id);
+      if (!vis) {
+        el.style.display = 'none';
+        return;
+      }
+      el.style.display = 'block';
+      const p = state.pos.get(node.id);
+      if (p) {
+        el.style.left = `${p.x}px`;
+        el.style.top = `${p.y}px`;
+      }
+    });
+  }
+
+  function animateToLayout(duration = 380) {
+    const target = computeTreeLayout();
+    state.targetPos = target;
+
+    const startPos = new Map();
+    target.forEach((tp, id) => {
+      if (state.pos.has(id)) {
+        startPos.set(id, { ...state.pos.get(id) });
+      } else {
+        const parent = parentMap.get(id);
+        const pp = parent && (state.pos.get(parent.id) || target.get(parent.id));
+        startPos.set(id, pp ? { x: pp.x, y: pp.y } : { x: tp.x, y: tp.y });
+      }
+    });
+
+    const t0 = performance.now();
+    function step(now) {
+      const raw = Math.min(1, (now - t0) / duration);
+      const ease = 1 - Math.pow(1 - raw, 3);
+      target.forEach((tp, id) => {
+        const sp = startPos.get(id);
+        state.pos.set(id, {
+          x: sp.x + (tp.x - sp.x) * ease,
+          y: sp.y + (tp.y - sp.y) * ease
+        });
+      });
+      applyPositions();
+      rebuildEdges();
+      if (raw < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  function getRelatedSet(focusId) {
+    const rel = new Set([focusId]);
+    let cur = parentMap.get(focusId);
+    while (cur) {
+      rel.add(cur.id);
+      cur = parentMap.get(cur.id);
+    }
+    const node = nodeMap.get(focusId);
+    if (node && node.children) {
+      node.children.forEach(c => rel.add(c.id));
+    }
+    CROSS_LINKS.forEach(cl => {
+      if (cl.from === focusId) rel.add(cl.to);
+      if (cl.to === focusId) rel.add(cl.from);
+    });
+    return rel;
+  }
+
+  function updateHighlightStyles(shouldRebuildCross = true) {
+    if (shouldRebuildCross) {
+      rebuildEdges();
+      return;
+    }
+
+    const focusId = state.hoveredId || state.selectedId;
+    const relSet = focusId ? getRelatedSet(focusId) : null;
+
+    cardEls.forEach((el, id) => {
+      el.classList.toggle('selected', id === state.selectedId);
+      el.classList.toggle('dimmed', Boolean(relSet && !relSet.has(id)));
+    });
+
+    layerTreeEdges.querySelectorAll('path').forEach(p => {
+      const f = p.getAttribute('data-from');
+      const t = p.getAttribute('data-to');
+      if (!relSet) {
+        p.style.opacity = '';
+      } else {
+        const hit = relSet.has(f) && relSet.has(t);
+        p.style.opacity = hit ? '1' : '0.14';
+      }
+    });
+  }
+
+  // Detail Inspector
+  function openInspector(id) {
+    const node = nodeMap.get(id);
+    if (!node) return;
+    const accent = PILLARS[node.pillar].color;
+    inspector.style.setProperty('--accent', accent);
+
+    document.getElementById('ins-meta').innerHTML = `
+      <span class="node-pill" style="--accent:${accent}">${PILLARS[node.pillar].name}</span>
+      <span class="node-time">${node.timestamp}</span>
+    `;
+    document.getElementById('ins-title').textContent = node.title;
+    document.getElementById('ins-en').textContent = node.en;
+
+    const relChips = [];
+    const parent = parentMap.get(id);
+    if (parent) relChips.push({ id: parent.id, dir: '上级', label: parent.title });
+    if (node.children) {
+      node.children.forEach(c => relChips.push({ id: c.id, dir: '子节点', label: c.title }));
+    }
+    CROSS_LINKS.forEach(cl => {
+      if (cl.from === id) {
+        relChips.push({ id: cl.to, dir: cl.label, label: nodeMap.get(cl.to).title });
+      } else if (cl.to === id) {
+        relChips.push({ id: cl.from, dir: cl.label, label: nodeMap.get(cl.from).title });
+      }
+    });
+
+    const casesHtml = (node.cases || []).map(c => `<li>${c}</li>`).join('');
+    const relHtml = relChips.map(r => `
+      <button class="rel-chip" type="button" data-jump="${r.id}">
+        <span class="rel-dir">${r.dir}</span>
+        <span>${r.label}</span>
+      </button>
+    `).join('');
+
+    const toggleSubBtn = (node.children && node.children.length > 0)
+      ? `<button class="btn" type="button" id="ins-toggle-kids" style="width:100%;justify-content:center;">
+           ${state.collapsed.has(id) ? `展开全部 ${node.children.length} 个子节点` : '收起该节点子树'}
+         </button>`
+      : '';
+
+    document.getElementById('ins-body').innerHTML = `
+      <div>
+        <div class="sec-heading">核心洞见</div>
+        <p class="insight-text">${node.insight}</p>
+      </div>
+      <div>
+        <div class="sec-heading">真实案例与数据</div>
+        <ul class="case-list">${casesHtml}</ul>
+      </div>
+      <div>
+        <div class="sec-heading">演讲原文引语（${node.timestamp}）</div>
+        <blockquote class="quote-block">
+          <div class="quote-en">${node.quote.en}</div>
+          <div class="quote-zh">${node.quote.zh}</div>
+        </blockquote>
+      </div>
+      <div>
+        <div class="sec-heading">上下游与跨分支关联</div>
+        <div class="rel-chips">${relHtml}</div>
+      </div>
+      ${toggleSubBtn}
+    `;
+
+    document.getElementById('ins-body').querySelectorAll('[data-jump]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-jump');
+        ensureVisible(targetId);
+        selectNode(targetId, true);
+        focusCameraOn(targetId, 0.94);
+      });
+    });
+
+    const toggleKidsBtn = document.getElementById('ins-toggle-kids');
+    if (toggleKidsBtn) {
+      toggleKidsBtn.addEventListener('click', () => {
+        toggleCollapse(id);
+        openInspector(id);
+      });
+    }
+
+    inspector.classList.add('open');
+  }
+
+  function closeInspector() {
+    inspector.classList.remove('open');
+    state.selectedId = null;
+    updateHighlightStyles();
+  }
+
+  function ensureVisible(id) {
+    let changed = false;
+    let cur = parentMap.get(id);
+    while (cur) {
+      if (state.collapsed.has(cur.id)) {
+        state.collapsed.delete(cur.id);
+        changed = true;
+      }
+      cur = parentMap.get(cur.id);
+    }
+    if (changed) {
+      updateToggleBadges();
+      animateToLayout(360);
+    }
+  }
+
+  function selectNode(id, openPanel = true) {
+    state.selectedId = id;
+    updateHighlightStyles();
+    if (openPanel) openInspector(id);
+  }
+
+  function toggleCollapse(id) {
+    if (state.collapsed.has(id)) state.collapsed.delete(id);
+    else state.collapsed.add(id);
+    updateToggleBadges();
+    animateToLayout(360);
+  }
+
+  // Camera Pan, Zoom, Fit
+  function applyTransform() {
+    world.style.transform = `translate(${state.tx}px, ${state.ty}px) scale(${state.zoom})`;
+    zoomReadout.textContent = `${Math.round(state.zoom * 100)}%`;
+  }
+
+  function animateCameraTo(targetTx, targetTy, targetZoom, duration = 420) {
+    const sTx = state.tx, sTy = state.ty, sZ = state.zoom;
+    const t0 = performance.now();
+    function step(now) {
+      const raw = Math.min(1, (now - t0) / duration);
+      const ease = 1 - Math.pow(1 - raw, 3);
+      state.tx = sTx + (targetTx - sTx) * ease;
+      state.ty = sTy + (targetTy - sTy) * ease;
+      state.zoom = sZ + (targetZoom - sZ) * ease;
+      applyTransform();
+      if (raw < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  function fitToScreen(animate = true) {
+    const target = state.targetPos.size ? state.targetPos : computeTreeLayout();
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    target.forEach((p, id) => {
+      if (!isVisible(id)) return;
+      const s = getNodeSize(depthMap.get(id));
+      minX = Math.min(minX, p.x - s.w / 2);
+      maxX = Math.max(maxX, p.x + s.w / 2);
+      minY = Math.min(minY, p.y - s.h / 2);
+      maxY = Math.max(maxY, p.y + s.h / 2);
+    });
+    if (!isFinite(minX)) return;
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const inspectorOpen = inspector.classList.contains('open');
+    const padLeft = vw > 900 ? 60 : 28;
+    const padRight = inspectorOpen ? 440 : 60;
+    const padTop = 100;
+    const padBottom = state.tourActive ? 210 : 60;
+    const availW = Math.max(260, vw - padLeft - padRight);
+    const availH = Math.max(260, vh - padTop - padBottom);
+    const boxW = Math.max(300, maxX - minX);
+    const boxH = Math.max(300, maxY - minY);
+    const z = Math.max(0.32, Math.min(1.0, Math.min(availW / boxW, availH / boxH)));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const centerScreenX = padLeft + availW / 2;
+    const centerScreenY = padTop + availH / 2;
+    const tx = centerScreenX - cx * z;
+    const ty = centerScreenY - cy * z;
+
+    if (animate) animateCameraTo(tx, ty, z, 460);
+    else { state.tx = tx; state.ty = ty; state.zoom = z; applyTransform(); }
+  }
+
+  function focusCameraOn(id, targetZoom = 0.92) {
+    const p = state.targetPos.get(id) || state.pos.get(id);
+    if (!p) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const offsetLeft = inspector.classList.contains('open') && vw > 900 ? -190 : 0;
+    const offsetTop = state.tourActive ? -65 : 16;
+    const tx = vw / 2 + offsetLeft - p.x * targetZoom;
+    const ty = vh / 2 + offsetTop - p.y * targetZoom;
+    animateCameraTo(tx, ty, targetZoom, 460);
+  }
+
+  // Drag & Wheel
+  let isDragging = false, dragStartX = 0, dragStartY = 0, origTx = 0, origTy = 0;
+
+  viewport.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.node-card')) return;
+    isDragging = true;
+    viewport.classList.add('dragging');
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    origTx = state.tx;
+    origTy = state.ty;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    state.tx = origTx + (e.clientX - dragStartX);
+    state.ty = origTy + (e.clientY - dragStartY);
+    applyTransform();
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (isDragging) {
+      isDragging = false;
+      viewport.classList.remove('dragging');
+    }
+  });
+
+  viewport.addEventListener('click', (e) => {
+    if (e.target === viewport || e.target === world) {
+      if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) < 5) {
+        if (!state.tourActive) closeInspector();
+      }
+    }
+  });
+
+  viewport.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.91;
+    const newZoom = Math.max(0.28, Math.min(1.9, state.zoom * factor));
+    const rect = viewport.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    state.tx = mx - (mx - state.tx) * (newZoom / state.zoom);
+    state.ty = my - (my - state.ty) * (newZoom / state.zoom);
+    state.zoom = newZoom;
+    applyTransform();
+  }, { passive: false });
+
+  // Pillar Index
+  function buildPillarIndex() {
+    const list = document.getElementById('pillar-list');
+    list.innerHTML = '';
+    ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].forEach(pid => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pillar-item';
+      btn.innerHTML = `<span class="pillar-swatch" style="background:${PILLARS[pid].color}"></span><span>${PILLARS[pid].name}</span>`;
+      btn.addEventListener('click', () => {
+        ensureVisible(pid);
+        selectNode(pid, true);
+        focusCameraOn(pid, 0.88);
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  // Expand / Collapse All Toggle
+  btnToggleDepth.addEventListener('click', () => {
+    if (state.collapsed.size > 0) {
+      state.collapsed.clear();
+    } else {
+      nodeMap.forEach(n => {
+        if (depthMap.get(n.id) >= 1 && n.children && n.children.length > 0) {
+          state.collapsed.add(n.id);
+        }
+      });
+    }
+    updateToggleBadges();
+    animateToLayout(400);
+    setTimeout(() => fitToScreen(true), 60);
+  });
+
+  // Zoom Controls
+  document.getElementById('btn-zoom-in').addEventListener('click', () => {
+    const nz = Math.min(1.9, state.zoom * 1.18);
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    animateCameraTo(cx - (cx - state.tx) * (nz / state.zoom), cy - (cy - state.ty) * (nz / state.zoom), nz, 220);
+  });
+
+  document.getElementById('btn-zoom-out').addEventListener('click', () => {
+    const nz = Math.max(0.28, state.zoom / 1.18);
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    animateCameraTo(cx - (cx - state.tx) * (nz / state.zoom), cy - (cy - state.ty) * (nz / state.zoom), nz, 220);
+  });
+
+  document.getElementById('btn-fit').addEventListener('click', () => fitToScreen(true));
+  document.getElementById('ins-close').addEventListener('click', closeInspector);
+
+  // 8-Step Trust Ramp-Up Guided Tour
+  const tourBar = document.getElementById('tour-bar');
+  const tourAutoBtn = document.getElementById('tour-autoplay');
+  const tourRail = document.getElementById('tour-steps-rail');
+
+  function buildTourRail() {
+    tourRail.innerHTML = '';
+    STORY_TOUR.forEach((_, i) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'tour-dot';
+      dot.textContent = String(i + 1);
+      dot.setAttribute('aria-label', `第 ${i + 1} 步`);
+      dot.addEventListener('click', () => {
+        stopAutoPlay();
+        showTourStep(i);
+      });
+      tourRail.appendChild(dot);
+    });
+  }
+
+  function showTourStep(idx) {
+    state.tourIndex = (idx + STORY_TOUR.length) % STORY_TOUR.length;
+    const step = STORY_TOUR[state.tourIndex];
+
+    tourRail.querySelectorAll('.tour-dot').forEach((dot, i) => {
+      dot.classList.toggle('current', i === state.tourIndex);
+      dot.classList.toggle('done', i < state.tourIndex);
+    });
+
+    document.getElementById('tour-title').textContent = step.title;
+    document.getElementById('tour-desc').textContent = step.desc;
+    document.getElementById('tour-next').textContent =
+      state.tourIndex === STORY_TOUR.length - 1 ? '回到起点' : '下一步';
+
+    ensureVisible(step.nodeId);
+    selectNode(step.nodeId, true);
+    setTimeout(() => focusCameraOn(step.nodeId, 0.92), 60);
+  }
+
+  function startTour() {
+    state.tourActive = true;
+    tourBar.classList.add('active');
+    btnTour.classList.add('tour-running');
+    btnTour.textContent = '退出信任爬坡导览';
+    showTourStep(0);
+  }
+
+  function stopAutoPlay() {
+    if (state.tourTimer) {
+      clearInterval(state.tourTimer);
+      state.tourTimer = null;
+      tourAutoBtn.textContent = '自动播放';
+    }
+  }
+
+  function exitTour() {
+    stopAutoPlay();
+    state.tourActive = false;
+    tourBar.classList.remove('active');
+    btnTour.classList.remove('tour-running');
+    btnTour.textContent = '开始信任爬坡导览';
+  }
+
+  btnTour.addEventListener('click', () => {
+    if (state.tourActive) exitTour();
+    else startTour();
+  });
+  document.getElementById('tour-exit').addEventListener('click', exitTour);
+  document.getElementById('tour-prev').addEventListener('click', () => {
+    stopAutoPlay();
+    showTourStep(state.tourIndex - 1);
+  });
+  document.getElementById('tour-next').addEventListener('click', () => {
+    stopAutoPlay();
+    showTourStep(state.tourIndex + 1);
+  });
+  tourAutoBtn.addEventListener('click', () => {
+    if (state.tourTimer) {
+      stopAutoPlay();
+    } else {
+      tourAutoBtn.textContent = '暂停播放';
+      state.tourTimer = setInterval(() => {
+        if (state.tourIndex >= STORY_TOUR.length - 1) {
+          stopAutoPlay();
+          return;
+        }
+        showTourStep(state.tourIndex + 1);
+      }, 5200);
+    }
+  });
+
+  // Keyboard shortcuts during tour
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.tourActive) exitTour();
+      else closeInspector();
+    } else if (state.tourActive && e.key === 'ArrowRight') {
+      stopAutoPlay();
+      showTourStep(state.tourIndex + 1);
+    } else if (state.tourActive && e.key === 'ArrowLeft') {
+      stopAutoPlay();
+      showTourStep(state.tourIndex - 1);
+    }
+  });
+
+  // Init
+  function init() {
+    createNodeCards();
+    buildPillarIndex();
+    buildTourRail();
+    updateToggleBadges();
+
+    const initialLayout = computeTreeLayout();
+    state.targetPos = initialLayout;
+    initialLayout.forEach((p, id) => state.pos.set(id, { ...p }));
+
+    applyPositions();
+    rebuildEdges();
+    fitToScreen(false);
+  }
+
+  window.addEventListener('resize', () => fitToScreen(false));
+  init();
+})();
+</script>
+</body>
+</html>
